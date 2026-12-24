@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Uni tasks</title>
+<meta name="description" content="University deadlines, with one question a day until each task is done.">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com http://localhost:*; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#ffd60a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="vendor/golos-text-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+
+<main id="connect" hidden>
+  <form id="connect-form" class="connect" novalidate>
+    <h1>Connect to your script</h1>
+    <p>Your tasks live in a script in your own Google account. This website is only the screen for it.</p>
+    <label for="connect-url">Web app address</label>
+    <input id="connect-url" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
+    <label for="connect-key">Key</label>
+    <input id="connect-key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p id="connect-error" class="error" role="alert" hidden></p>
+    <button class="solid" id="connect-button">Connect</button>
+    <p>Not set up yet? <a href="https://github.com/andreyo019/theapp/blob/main/docs/SETUP.md">Follow the setup guide</a>.</p>
+  </form>
+</main>
+
+<div id="tracker" hidden>
+  <header>
+    <h1>Uni tasks</h1>
+    <button class="plain" id="open-settings">Settings</button>
+  </header>
+  <section id="questions" aria-label="Today's questions" hidden></section>
+  <section id="notices" aria-label="Needs attention" hidden></section>
+  <main id="lists"></main>
+  <div class="dock"><button class="solid" id="open-add">Add task</button></div>
+</div>
+
+<dialog id="task-dialog" aria-labelledby="task-heading">
+  <form id="task-form" novalidate>
+    <h2 id="task-heading">Add task</h2>
+    <fieldset id="task-status" class="choices">
+      <legend>Status</legend>
+      <label><input type="radio" name="status" value="not_started"><span>Not started</span></label>
+      <label><input type="radio" name="status" value="in_progress"><span>In progress</span></label>
+      <label><input type="radio" name="status" value="done"><span>Done</span></label>
+    </fieldset>
+    <label for="task-title">Task</label>
+    <input id="task-title" type="text" maxlength="300" autocomplete="off">
+    <label for="task-course">Course <small>optional</small></label>
+    <input id="task-course" type="text" maxlength="300" autocomplete="off" list="courses">
+    <datalist id="courses"></datalist>
+    <label for="task-due">Deadline <small>optional</small></label>
+    <input id="task-due" type="datetime-local">
+    <p id="task-source" class="hint"></p>
+    <p id="task-error" class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button class="solid" id="task-save">Add task</button>
+      <button type="button" class="line" data-close>Cancel</button>
+      <button type="button" class="plain danger" id="task-remove">Remove</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings-dialog" aria-labelledby="settings-heading">
+  <div class="settings">
+    <h2 id="settings-heading">Settings</h2>
+
+    <section>
+      <h3>This device</h3>
+      <p id="push-text"></p>
+      <div class="actions">
+        <button type="button" class="solid" id="push-on">Turn on notifications</button>
+        <button type="button" class="line" id="push-test">Send a test</button>
+        <button type="button" class="line" id="push-off">Turn off</button>
+        <button type="button" class="line" id="install" hidden>Install the app</button>
+      </div>
+      <p id="push-error" class="error" role="alert" hidden></p>
+    </section>
+
+    <section>
+      <h3><label for="checkin-time">Daily question time</label></h3>
+      <input id="checkin-time" type="time" required>
+    </section>
+
+    <section>
+      <h3>Moodle</h3>
+      <p id="moodle-text"></p>
+      <form id="moodle-form" novalidate>
+        <label for="moodle-url">Calendar link</label>
+        <input id="moodle-url" type="url" inputmode="url" autocomplete="off">
+        <details>
+          <summary>Where to find it</summary>
+          <ol>
+            <li>Open Moodle and go to the Calendar page.</li>
+            <li>Choose <b>Import or export calendars</b>, then <b>Export calendar</b>.</li>
+            <li>Pick any options and press <b>Get calendar URL</b>.</li>
+            <li>Copy the link and paste it here. Anyone with this link can see your Moodle calendar, so keep it private.</li>
+          </ol>
+        </details>
+        <p id="moodle-error" class="error" role="alert" hidden></p>
+        <div class="actions"><button class="solid" id="moodle-save">Save link</button></div>
+      </form>
+    </section>
+
+    <section>
+      <h3>Last checks</h3>
+      <dl id="sources"></dl>
+      <div class="actions"><button type="button" class="line" id="sync">Check now</button></div>
+    </section>
+
+    <section>
+      <h3>Connect your phone</h3>
+      <p>Scan this code with your phone's camera and open the link in Chrome. Anyone who has it can see and change your tasks.</p>
+      <details id="pair">
+        <summary>Show the code</summary>
+        <div id="qr"></div>
+        <div class="actions"><button type="button" class="line" id="copy-link">Copy link instead</button></div>
+      </details>
+    </section>
+
+    <div class="actions">
+      <button type="button" class="solid" data-close>Close</button>
+      <button type="button" class="plain danger" id="disconnect">Disconnect this device</button>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast" role="status" popover="manual"><span></span><button type="button" class="plain" hidden>Undo</button></div>
+<noscript>This page needs JavaScript.</noscript>
+</body>
+</html>
