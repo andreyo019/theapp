@@ -284,3 +284,31 @@ test('a class timetable is checked hourly, not every 15 minutes', () => {
   google.runUntil('2026-10-05 14:00');
   assert.equal(google.world.fetched.length, 4);
 });
+
+test('a very late check-in time is still reached before midnight', () => {
+  const google = ready('2026-10-05 10:07');
+  google.call('settings', { checkinTime: '23:59' });
+  google.call('add', { title: 'Essay' });
+  google.runUntil('2026-10-06 23:59');
+  assert.deepEqual(google.takeSent().map((m) => m.title), ['Have you started?']);
+});
+
+test('a new key locks out every device that had the old one', () => {
+  const google = ready('2026-10-05 10:00');
+  const before = google.call('state');
+  google.props.delete('key');
+  google.setup();
+  const after = google.call('state');
+  assert.notEqual(after.vapidPublicKey, before.vapidPublicKey);
+  assert.equal(after.devices, 0);
+  assert.equal(after.settings.moodleHost, 'moodle.example.edu');
+});
+
+test('refusals carry a code and passing problems do not', () => {
+  const google = ready('2026-10-05 10:00');
+  assert.equal(google.post({ key: google.key(), action: 'add', title: ' ' }).code, 'refused');
+  google.world.busy = true;
+  const reply = google.post({ key: google.key(), action: 'add', title: 'Essay' });
+  assert.equal(reply.ok, false);
+  assert.equal(reply.code, undefined);
+});

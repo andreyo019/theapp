@@ -1,6 +1,6 @@
 import { get, set, remove, queueAnswer, clearOutbox, flushOutbox } from './db.js';
 import { call, callWith } from './api.js';
-import { countdown, dueLine, byDeadline, groupTasks, connectLink, readConnectLink, cleanScriptUrl } from './format.js';
+import { countdown, dueLine, byDeadline, groupTasks, connectLink, readConnectLink, scriptUrls } from './format.js';
 
 const HOUR = 3600000;
 const REPLY_FOR = { not_started: 'no', in_progress: 'yes', done: 'done' };
@@ -34,9 +34,12 @@ function h(tag, props = {}, ...children) {
 let queue = Promise.resolve();
 let waiting = 0;
 
-function send(action, params, run = call) {
+function send(action, params) {
   waiting += 1;
-  const result = queue.then(() => run(action, params)).then((next) => {
+  const result = queue.then(async () => {
+    await flushOutbox(call); // Older answers go first.
+    return call(action, params);
+  }).then((next) => {
     waiting -= 1;
     offline = false;
     if (waiting === 0 && next) state = next;
@@ -55,15 +58,13 @@ function send(action, params, run = call) {
 
 async function refresh() {
   if (!state && !(await get('connection'))) return;
-  await send('state', {}, async (action, params) => {
-    await flushOutbox(call);
-    return call(action, params);
-  }).catch(() => {});
+  await send('state').catch(() => {});
 }
 
 async function answer(task, reply, { undo = true } = {}) {
   const before = task.status;
-  const params = { id: task.id, reply, askDay: undefined };
+  // The day of the question, so that a late answer does not count for a newer one.
+  const params = { id: task.id, reply, askDay: task.ask ? task.ask.day : undefined };
   Object.assign(task, { status: STATUS_FOR[reply], ask: null, doneBy: 'user', closedAt: Date.now() });
   if (reply === 'done' && undo) {
     toast('Marked as done.', () => answer(current(task.id), REPLY_FOR[before], { undo: false }));
@@ -333,8 +334,16 @@ async function turnOnPush() {
   render();
 }
 
+const madeForThisScript = ({ options }) => btoa(String.fromCharCode(...new Uint8Array(options.applicationServerKey)))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === state.vapidPublicKey;
+
 async function subscribe() {
-  const subscription = await worker.pushManager.getSubscription() || await worker.pushManager.subscribe({
+  let subscription = await worker.pushManager.getSubscription();
+  if (subscription && !madeForThisScript(subscription)) {
+    await subscription.unsubscribe();
+    subscription = null;
+  }
+  subscription ||= await worker.pushManager.subscribe({
     userVisibleOnly: true, applicationServerKey: state.vapidPublicKey,
   });
   await send('subscribe', { subscription: subscription.toJSON() });
@@ -464,8 +473,17 @@ function showConnect(message) {
   showError('connect-error', message);
 }
 
-async function connect(connection) {
-  state = await callWith(connection, 'state');
+async function connect({ url, key }) {
+  let connection;
+  for (const address of scriptUrls(url)) {
+    try {
+      connection = { url: address, key };
+      state = await callWith(connection, 'state');
+      break;
+    } catch (error) {
+      if (!error.offline || address === scriptUrls(url).at(-1)) throw error;
+    }
+  }
   await set('connection', connection);
   await set('state', state);
   render();
@@ -475,13 +493,15 @@ $('connect-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   showError('connect-error');
   try {
-    const url = cleanScriptUrl($('connect-url').value);
+    const [url] = scriptUrls($('connect-url').value).slice(-1);
     const key = $('connect-key').value.trim();
     if (!key) throw new Error('Paste the key as well. It is in the log after you run "setup".');
     await whileBusy($('connect-button'), 'Connecting…', () => connect({ url, key }));
   } catch (error) {
     showError('connect-error', error.message);
+    return;
   }
+  await keepSubscribed().catch(() => {});
 });
 
 // ---- Shared bits ----
@@ -544,6 +564,7 @@ async function keepSubscribed() {
   if (!state || !canPush() || Notification.permission !== 'granted' || !(await get('endpoint'))) return;
   const subscription = await worker.pushManager.getSubscription();
   if (!subscription || subscription.endpoint !== (await get('endpoint')) || !state.devices) await subscribe();
+  render();
 }
 
 async function start() {
@@ -554,7 +575,6 @@ async function start() {
 
   if (link) {
     try {
-      link.url = cleanScriptUrl(link.url);
       await connect(link);
     } catch (error) {
       $('connect-url').value = link.url;

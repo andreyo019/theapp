@@ -48,7 +48,8 @@ No "Anyone" in the list? See [If your university blocks it](#if-your-university-
 2. Paste the web app address and the key, and press **Connect**.
 3. In Moodle, open the **Calendar** page. Choose **Import or export
    calendars**, then **Export calendar**. Pick any options and press **Get
-   calendar URL**. Copy the link.
+   calendar URL**. Copy the link. (If your Moodle is in another language, add
+   `/calendar/export.php` to its address to open the export page directly.)
 4. On the website, open **Settings**, paste it under **Moodle**, and press
    **Save link**.
 
@@ -91,7 +92,7 @@ If questions arrive late, open Android's settings for Chrome and set
 | "Moodle did not accept the calendar link" | It changes when your Moodle password changes. Get a new link and save it. |
 | "Google permission is missing" | Run **setup** again and tick every box. |
 | "The script last ran …" | Run **setup** again. It restarts the timer. |
-| Someone got your key or phone link | In the script's **Project Settings**, delete the script property named `key`, then run **setup**. Connect your devices again and turn notifications on again. |
+| Someone got your key or phone link | In the script's **Project Settings**, delete the script property named `key`, then run **setup**. Connect your devices again. |
 
 ## If your university blocks it
 

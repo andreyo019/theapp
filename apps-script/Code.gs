@@ -556,9 +556,9 @@ JSON.parse(raw[name]):null;db[name]=Array.isArray(DEFAULTS[name])?saved||[]:{...
 db.tasks.push(JSON.parse(raw[name]));return db.key=raw.key||"",db.vapid=raw.vapid?JSON.parse(raw.vapid):null,db}function save(db){let values={};for(let name of Object.
 keys(DEFAULTS))values[name]=JSON.stringify(db[name]);for(let task of db.tasks)values[TASK+task.id]=JSON.stringify(task);let changed={};for(let name of Object.keys(
 values))values[name]!==db.raw[name]&&(changed[name]=values[name]);Object.keys(changed).length&&storage().setProperties(changed);for(let name of Object.keys(db.raw))
-name.startsWith(TASK)&&!(name in values)&&storage().deleteProperty(name)}function saveSecrets(key,vapid){storage().setProperties({key,vapid:JSON.stringify(vapid)})}
-function withData(change){let lock=LockService.getScriptLock();if(!lock.tryLock(2e4))throw new Error("The tracker is busy. Try again in a moment.");try{let db=load(),
-result=change(db);return save(db),result}finally{lock.releaseLock()}}var LOOK_AHEAD_MS=60*864e5,FIRST_LOOK_BACK_MS=14*864e5,OVERLAP_MS=36e5,DEADLINE_WORD=/deadline|дедлайн/i,NOT_PERSONAL=/#(holiday|contacts)@/;function attempt(read){
+name.startsWith(TASK)&&!(name in values)&&storage().deleteProperty(name)}function saveSecrets(key,vapid){storage().setProperties({key,vapid:JSON.stringify(vapid),
+devices:"[]"})}function withData(change){let lock=LockService.getScriptLock();if(!lock.tryLock(2e4))throw new Error("The tracker is busy. Try again in a moment.");
+try{let db=load(),result=change(db);return save(db),result}finally{lock.releaseLock()}}var LOOK_AHEAD_MS=60*864e5,FIRST_LOOK_BACK_MS=14*864e5,OVERLAP_MS=36e5,DEADLINE_WORD=/deadline|дедлайн/i,NOT_PERSONAL=/#(holiday|contacts)@/;function attempt(read){
 try{return{value:read(),error:null}}catch(error){let message=String(error&&error.message||error);return{value:null,error:/permission|authoriz/i.test(message)?'G\
 oogle permission is missing. Run "setup" in the script again and tick every box.':message}}}function readMoodle(url){let response;try{response=UrlFetchApp.fetch(
 url,{muteHttpExceptions:!0})}catch{throw new Error("Could not reach Moodle.")}let code=response.getResponseCode();if(code!==200)throw new Error(`Moodle answered\
@@ -588,8 +588,8 @@ utf8(JSON.stringify(message)),device.keys,randomBytes4);jobs.push({device,reques
 Authorization:authorization,"Content-Encoding":"aes128gcm",TTL:"86400",Urgency:"high"},payload:Array.from(body,byte=>byte>127?byte-256:byte),muteHttpExceptions:!0}})}}
 let gone=new Set,error=null;try{UrlFetchApp.fetchAll(jobs.map(job=>job.request)).forEach((response,i)=>{let code=response.getResponseCode();code===404||code===410?
 gone.add(jobs[i].device.endpoint):code>=300&&(error=`The notification service answered with error ${code}.`)})}catch(failure){error=`Notifications could not be \
-sent: ${failure.message}`}return{gone,error}}var TICK_MINUTES=15,SYNC_EVERY_MS=55*6e4,ALERTS_FROM="08:00",ALERTS_UNTIL="22:00",MAX_SEPARATE_ALERTS=3,MAX_DEVICES=10,Refused=class extends Error{constructor(message,code){
-super(message),this.code=code}};function randomBytes3(count){let out=[];for(;out.length<count;)out.push(...sha256(utf8(Utilities.getUuid()+Utilities.getUuid())));
+sent: ${failure.message}`}return{gone,error}}var TICK_MINUTES=15,SYNC_EVERY_MS=55*6e4,ALERTS_FROM="08:00",ALERTS_UNTIL="22:00",LATEST_CHECKIN="23:30",MAX_SEPARATE_ALERTS=3,MAX_DEVICES=10,Refused=class extends Error{constructor(message,code="\
+refused"){super(message),this.code=code}};function randomBytes3(count){let out=[];for(;out.length<count;)out.push(...sha256(utf8(Utilities.getUuid()+Utilities.getUuid())));
 return Uint8Array.from(out.slice(0,count))}function applySources(db,results,clock){let{sources}=db.state;for(let name of Object.keys(results)){let{value,error}=results[name],
 previous=sources[name]||{};sources[name]=error?{ok:!1,at:previous.at||null,count:previous.count||0,error}:{ok:!0,at:clock.now,count:value.length,error:null}}for(let name of[
 "moodle","calendar"])results[name]&&results[name].value&&mergeItems(db.tasks,results[name].value,clock,name);if(results.email&&results.email.value){for(let receipt of results.
@@ -599,36 +599,36 @@ let clock=makeClock(),before=load();if(!before.key)return;let results=clock.now-
 clock):null,messages=withData(db=>(results&&db.settings.moodleUrl===before.settings.moodleUrl&&applySources(db,results,clock),db.tasks=db.tasks.filter(task=>!isExpired(
 task,clock.now)),db.state.lastTick=clock.now,[...dueAlerts(db,clock),...dueQuestions(db,clock)]));deliver(messages,clock)}function dueAlerts(db,clock){if(clock.
 time<ALERTS_FROM||clock.time>=ALERTS_UNTIL)return[];let fresh=db.tasks.filter(task=>isOpen(task)&&!task.alertedDay);for(let task of fresh)task.alertedDay=clock.
-today;return fresh.length>MAX_SEPARATE_ALERTS?[summaryMessage(fresh)]:fresh.map(task=>newTaskMessage(task,clock))}function dueQuestions(db,clock){return db.state.
-lastCheckinDay===clock.today||clock.time<db.settings.checkinTime?[]:(db.state.lastCheckinDay=clock.today,runCheckin(db.tasks,clock.today).map(question=>questionMessage(
-question,clock)))}function deliver(messages,clock){let{devices,vapid}=load();if(!messages.length||!devices.length)return;let{gone,error}=send(messages,devices,vapid,
-randomBytes3,clock.now);withData(db=>{db.devices=db.devices.filter(device=>!gone.has(device.endpoint));let previous=db.state.sources.push||{};db.state.sources.push=
-{ok:!error,at:error?previous.at||null:clock.now,error}})}function publicState(db,clock){let fields=["id","title","course","due","source","link","status","ask","\
-doneBy","closedAt","createdAt"],host=/^https:\/\/([^/]+)/.exec(db.settings.moodleUrl);return{tasks:db.tasks.filter(task=>task.status!=="removed").map(task=>{let shown={};
-for(let field of fields)shown[field]=task[field];return shown}),settings:{checkinTime:db.settings.checkinTime,moodleHost:host?host[1]:""},sources:db.state.sources,
-devices:db.devices.length,vapidPublicKey:db.vapid.publicKey,lastTick:db.state.lastTick,now:clock.now}}function readFields({title,course,due}){let name=String(title||
-"").trim();if(!name)throw new Refused("Give the task a name.");if(due!=null&&!Number.isFinite(due))throw new Refused("That deadline is not a date.");return{title:name.
-slice(0,300),course:String(course||"").trim().slice(0,300),due:due||null}}function findTask(db,id){let task=db.tasks.find(candidate=>candidate.id===id);if(!task)
-throw new Refused("That task is no longer here.","gone");return task}var CHANGES={state(){},add(db,request,clock){let id=`u${toBase64Url(randomBytes3(9))}`;db.tasks.
-push(createTask({...readFields(request),id,source:"manual"},clock,{alerted:!0}))},edit(db,request){Object.assign(findTask(db,request.id),readFields(request))},answer(db,request,clock){
-if(!["yes","no","done"].includes(request.reply))throw new Refused("Unknown answer.");applyAnswer(findTask(db,request.id),request.reply,clock,request.askDay)},remove(db,request,clock){
-removeTask(findTask(db,request.id),clock)},restore(db,request){restoreTask(findTask(db,request.id))},subscribe(db,{subscription}){if(!isSubscription(subscription))
-throw new Refused("This browser sent an unusable notification address.");let{endpoint,keys}=subscription;db.devices=db.devices.filter(device=>device.endpoint!==
-endpoint),db.devices.push({endpoint,keys:{p256dh:keys.p256dh,auth:keys.auth}}),db.devices=db.devices.slice(-MAX_DEVICES)},unsubscribe(db,{endpoint}){db.devices=
-db.devices.filter(device=>device.endpoint!==endpoint)}},SLOW_CHANGES={settings(request,clock){let{checkinTime,moodleUrl}=request;if(checkinTime!==void 0&&!/^([01]\d|2[0-3]):[0-5]\d$/.
-test(checkinTime))throw new Refused("That is not a time of day.");let results=null,url;if(moodleUrl!==void 0&&(url=moodleUrl?normalizeMoodleUrl(moodleUrl):"",url&&
-(results=readSources({moodleUrl:url},0,clock),results.moodle.error)))throw new Refused(results.moodle.error);withData(db=>{checkinTime!==void 0&&(db.settings.checkinTime=
-checkinTime),url!==void 0&&(db.settings.moodleUrl=url,url||delete db.state.sources.moodle),results&&applySources(db,results,clock)})},sync(request,clock){let before=load(),
-results=readSources(before.settings,before.state.receiptsUpTo,clock);withData(db=>applySources(db,results,clock))},test(request,clock){deliver([testMessage()],clock)}};
-function handle(request){let{key}=load();if(!key||request.key!==key)throw new Refused("The key is not right. Connect this device again.","key");let clock=makeClock();
-if(Object.prototype.hasOwnProperty.call(SLOW_CHANGES,request.action))SLOW_CHANGES[request.action](request,clock);else if(Object.prototype.hasOwnProperty.call(CHANGES,
-request.action))withData(db=>CHANGES[request.action](db,request,clock));else throw new Refused("Unknown request.");return publicState(load(),clock)}function doPost(event){
-let reply;try{reply={ok:!0,state:handle(JSON.parse(event.postData.contents))}}catch(error){console.error(error.message),reply={ok:!1,error:error.message,code:error.
-code}}return ContentService.createTextOutput(JSON.stringify(reply)).setMimeType(ContentService.MimeType.JSON)}function doGet(){return ContentService.createTextOutput(
-"The task tracker script is running. Copy the address of this page and paste it into the tracker website.")}function setup(){typeof ScriptApp.requireAllScopes==
-"function"&&ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);let{key}=load();key||(key=toBase64Url(randomBytes3(24)),saveSecrets(key,createVapidKeys(randomBytes3)));
-for(let trigger of ScriptApp.getProjectTriggers())trigger.getHandlerFunction()==="tick"&&ScriptApp.deleteTrigger(trigger);ScriptApp.newTrigger("tick").timeBased().
-everyMinutes(TICK_MINUTES).create(),console.log(`Your key: ${key}`)}return __toCommonJS(app_exports);})();
+today;return fresh.length>MAX_SEPARATE_ALERTS?[summaryMessage(fresh)]:fresh.map(task=>newTaskMessage(task,clock))}function dueQuestions(db,clock){let{checkinTime}=db.
+settings,time=checkinTime<LATEST_CHECKIN?checkinTime:LATEST_CHECKIN;return db.state.lastCheckinDay===clock.today||clock.time<time?[]:(db.state.lastCheckinDay=clock.
+today,runCheckin(db.tasks,clock.today).map(question=>questionMessage(question,clock)))}function deliver(messages,clock){let{devices,vapid}=load();if(!messages.length||
+!devices.length)return;let{gone,error}=send(messages,devices,vapid,randomBytes3,clock.now);withData(db=>{db.devices=db.devices.filter(device=>!gone.has(device.endpoint));
+let previous=db.state.sources.push||{};db.state.sources.push={ok:!error,at:error?previous.at||null:clock.now,error}})}function publicState(db,clock){let fields=[
+"id","title","course","due","source","link","status","ask","doneBy","closedAt","createdAt"],host=/^https:\/\/([^/]+)/.exec(db.settings.moodleUrl);return{tasks:db.
+tasks.filter(task=>task.status!=="removed").map(task=>{let shown={};for(let field of fields)shown[field]=task[field];return shown}),settings:{checkinTime:db.settings.
+checkinTime,moodleHost:host?host[1]:""},sources:db.state.sources,devices:db.devices.length,vapidPublicKey:db.vapid.publicKey,lastTick:db.state.lastTick,now:clock.
+now}}function readFields({title,course,due}){let name=String(title||"").trim();if(!name)throw new Refused("Give the task a name.");if(due!=null&&!Number.isFinite(
+due))throw new Refused("That deadline is not a date.");return{title:name.slice(0,300),course:String(course||"").trim().slice(0,300),due:due||null}}function findTask(db,id){
+let task=db.tasks.find(candidate=>candidate.id===id);if(!task)throw new Refused("That task is no longer here.","gone");return task}var CHANGES={state(){},add(db,request,clock){
+let id=`u${toBase64Url(randomBytes3(9))}`;db.tasks.push(createTask({...readFields(request),id,source:"manual"},clock,{alerted:!0}))},edit(db,request){Object.assign(
+findTask(db,request.id),readFields(request))},answer(db,request,clock){if(!["yes","no","done"].includes(request.reply))throw new Refused("Unknown answer.");applyAnswer(
+findTask(db,request.id),request.reply,clock,request.askDay)},remove(db,request,clock){removeTask(findTask(db,request.id),clock)},restore(db,request){restoreTask(
+findTask(db,request.id))},subscribe(db,{subscription}){if(!isSubscription(subscription))throw new Refused("This browser sent an unusable notification address.");
+let{endpoint,keys}=subscription;db.devices=db.devices.filter(device=>device.endpoint!==endpoint),db.devices.push({endpoint,keys:{p256dh:keys.p256dh,auth:keys.auth}}),
+db.devices=db.devices.slice(-MAX_DEVICES)},unsubscribe(db,{endpoint}){db.devices=db.devices.filter(device=>device.endpoint!==endpoint)}},SLOW_CHANGES={settings(request,clock){
+let{checkinTime,moodleUrl}=request;if(checkinTime!==void 0&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(checkinTime))throw new Refused("That is not a time of day.");let results=null,
+url;if(moodleUrl!==void 0&&(url=moodleUrl?normalizeMoodleUrl(moodleUrl):"",url&&(results=readSources({moodleUrl:url},0,clock),results.moodle.error)))throw new Refused(
+results.moodle.error);withData(db=>{checkinTime!==void 0&&(db.settings.checkinTime=checkinTime),url!==void 0&&(db.settings.moodleUrl=url,url||delete db.state.sources.
+moodle),results&&applySources(db,results,clock)})},sync(request,clock){let before=load(),results=readSources(before.settings,before.state.receiptsUpTo,clock);withData(
+db=>applySources(db,results,clock))},test(request,clock){deliver([testMessage()],clock)}};function handle(request){let{key}=load();if(!key||request.key!==key)throw new Refused(
+"The key is not right. Connect this device again.","key");let clock=makeClock();if(Object.prototype.hasOwnProperty.call(SLOW_CHANGES,request.action))SLOW_CHANGES[request.
+action](request,clock);else if(Object.prototype.hasOwnProperty.call(CHANGES,request.action))withData(db=>CHANGES[request.action](db,request,clock));else throw new Refused(
+"Unknown request.");return publicState(load(),clock)}function doPost(event){let reply;try{reply={ok:!0,state:handle(JSON.parse(event.postData.contents))}}catch(error){
+console.error(error.message),reply={ok:!1,error:error.message,code:error.code}}return ContentService.createTextOutput(JSON.stringify(reply)).setMimeType(ContentService.
+MimeType.JSON)}function doGet(){return ContentService.createTextOutput("The task tracker script is running. Copy the address of this page and paste it into the \
+tracker website.")}function setup(){typeof ScriptApp.requireAllScopes=="function"&&ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);let{key}=load();key||(key=
+toBase64Url(randomBytes3(24)),saveSecrets(key,createVapidKeys(randomBytes3)));for(let trigger of ScriptApp.getProjectTriggers())trigger.getHandlerFunction()==="\
+tick"&&ScriptApp.deleteTrigger(trigger);ScriptApp.newTrigger("tick").timeBased().everyMinutes(TICK_MINUTES).create(),console.log(`Your key: ${key}`)}return __toCommonJS(app_exports);})();
 function doGet(e) { return Tracker.doGet(e); }
 function doPost(e) { return Tracker.doPost(e); }
 function setup(e) { return Tracker.setup(e); }

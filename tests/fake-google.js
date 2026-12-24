@@ -50,6 +50,7 @@ export function createGoogle({ start, zone = 'Europe/Kyiv', liveClock = false } 
     fetched: [],
     denied: new Set(),
     devices: [],
+    busy: false,
   };
   const now = () => (liveClock ? Date.now() : world.now);
 
@@ -94,7 +95,7 @@ export function createGoogle({ start, zone = 'Europe/Kyiv', liveClock = false } 
         deleteProperty: (k) => props.delete(k),
       }),
     },
-    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => !world.busy, releaseLock: () => {} }) },
     UrlFetchApp: {
       fetch: (url, options) => fetch({ url, ...options }),
       fetchAll: (requests) => requests.map(fetch),

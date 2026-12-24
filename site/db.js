@@ -49,9 +49,9 @@ export function flushOutbox(send) {
       try {
         state = await send('answer', answer);
       } catch (error) {
-        if (error.offline) throw error;
-        // The script refused it (for example, the task was removed): sending it
-        // again would not help.
+        // Dropped only when the script turned this answer down, for example
+        // because the task was removed. Anything else may work next time.
+        if (error.code !== 'refused' && error.code !== 'gone') throw error;
       }
       await run('outbox', 'readwrite', (store) => store.delete(key));
     }

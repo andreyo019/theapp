@@ -21,11 +21,15 @@ const TICK_MINUTES = 15;
 const SYNC_EVERY_MS = 55 * 60000;
 const ALERTS_FROM = '08:00';
 const ALERTS_UNTIL = '22:00';
+// The timer can be up to 15 minutes late, and questions must go out before midnight.
+const LATEST_CHECKIN = '23:30';
 const MAX_SEPARATE_ALERTS = 3;
 const MAX_DEVICES = 10;
 
+// The request itself is wrong, so sending it again would not help. Other errors
+// have no code and may pass.
 class Refused extends Error {
-  constructor(message, code) {
+  constructor(message, code = 'refused') {
     super(message);
     this.code = code;
   }
@@ -94,7 +98,9 @@ function dueAlerts(db, clock) {
 }
 
 function dueQuestions(db, clock) {
-  if (db.state.lastCheckinDay === clock.today || clock.time < db.settings.checkinTime) return [];
+  const { checkinTime } = db.settings;
+  const time = checkinTime < LATEST_CHECKIN ? checkinTime : LATEST_CHECKIN;
+  if (db.state.lastCheckinDay === clock.today || clock.time < time) return [];
   db.state.lastCheckinDay = clock.today;
   return runCheckin(db.tasks, clock.today).map((question) => questionMessage(question, clock));
 }

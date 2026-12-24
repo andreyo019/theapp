@@ -35,8 +35,15 @@ async function check(name, options, run) {
   await context.addInitScript((subscription) => {
     if (!('PushManager' in window)) return;
     let current = null;
-    const made = () => ({ endpoint: subscription.endpoint, toJSON: () => subscription, unsubscribe: async () => { current = null; } });
-    PushManager.prototype.subscribe = async () => (current = made());
+    window.madeWith = [];
+    PushManager.prototype.subscribe = async ({ applicationServerKey }) => {
+      window.madeWith.push(applicationServerKey);
+      const bytes = Uint8Array.from(atob(applicationServerKey.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+      return (current = {
+        endpoint: subscription.endpoint, options: { applicationServerKey: bytes.buffer },
+        toJSON: () => subscription, unsubscribe: async () => { current = null; },
+      });
+    };
     PushManager.prototype.getSubscription = async () => current;
   }, device.subscription);
   const page = await context.newPage();
@@ -276,6 +283,75 @@ await check('works offline: opens, keeps the answer, sends it later', async ({ p
   await context.setOffline(false);
   await until(() => google.call('state').tasks[0].status === 'in_progress');
   assert.equal(google.call('state').tasks[0].status, 'in_progress');
+});
+
+await check('a late answer counts for its own day', async ({ page, open, google, later, context }) => {
+  google.call('add', { title: 'Essay' });
+  await open();
+  await later('2026-10-06 18:15');
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Yes: Essay' }).click();
+  await seen(page.getByText('Your answer is saved and will be sent later.'));
+  google.runUntil('2026-10-07 18:15'); // The next question has been asked meanwhile.
+  await context.setOffline(false);
+  await until(() => google.call('state').tasks[0].status === 'in_progress');
+  assert.deepEqual(google.call('state').tasks[0].ask, { kind: 'progress', day: '2026-10-07' });
+});
+
+await check('a saved answer survives a busy script and goes before newer ones', async ({ page, open, google, later, context }) => {
+  google.call('add', { title: 'Essay' });
+  await open();
+  await later('2026-10-06 18:15');
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Yes: Essay' }).click();
+  await seen(page.getByText('Your answer is saved and will be sent later.'));
+  google.world.busy = true;
+  const refused = page.waitForResponse((response) => response.url().includes('/echo'));
+  await context.setOffline(false);
+  await refused;
+  await page.waitForLoadState('networkidle');
+  google.world.busy = false;
+  assert.equal(google.call('state').tasks[0].status, 'not_started');
+  await page.click('.row');
+  await page.locator('#task-status').getByText('Not started').click();
+  await page.click('#task-save');
+  await until(() => google.call('state').tasks[0].ask === null);
+  await page.waitForLoadState('networkidle');
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  assert.equal(google.call('state').tasks[0].status, 'not_started');
+});
+
+await check('after a new key, connecting again brings notifications back', async ({ page, open, google, servers }) => {
+  await open();
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await seen(page.getByText('Notifications are on.'));
+  google.props.delete('key');
+  google.setup();
+  await page.click('#open-settings');
+  await page.click('#push-test');
+  await seen(page.locator('#connect-error', { hasText: 'The key is not right' }));
+  await page.fill('#connect-url', servers.apiUrl);
+  await page.fill('#connect-key', google.key());
+  await page.click('#connect-button');
+  await page.locator('#tracker').waitFor();
+  await until(() => google.call('state').devices === 1);
+  assert.equal(google.call('state').devices, 1);
+  assert.equal((await page.evaluate(() => window.madeWith)).at(-1), google.call('state').vapidPublicKey);
+});
+
+await check('a university address falls back to the longer form', async ({ page, servers, google }) => {
+  const reply = async (route) => {
+    const answer = google.post(route.request().postData());
+    await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(answer) });
+  };
+  await page.route('https://script.google.com/macros/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', headers: { 'access-control-allow-origin': '*' }, body: '<html>Sign in</html>' }));
+  await page.route('https://script.google.com/a/macros/**', reply);
+  await page.goto(servers.siteUrl);
+  await page.fill('#connect-url', 'https://script.google.com/a/macros/uni.example.edu/s/AbC/exec');
+  await page.fill('#connect-key', google.key());
+  await page.click('#connect-button');
+  await seen(page.getByRole('heading', { name: 'Nothing due' }));
 });
 
 await check('problems are visible', async ({ page, open, google, later, shot }) => {

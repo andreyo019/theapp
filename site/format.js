@@ -64,11 +64,13 @@ export function readConnectLink(hash) {
   }
 }
 
-export function cleanScriptUrl(text) {
+// Returns the addresses to try. University accounts get a longer address with
+// the domain in it, which may ask for a sign-in where the short one does not.
+export function scriptUrls(text) {
   const url = String(text).trim();
-  if (/^http:\/\/localhost:\d+\//.test(url)) return url; // For trying the site out during development.
+  if (/^http:\/\/localhost:\d+\//.test(url)) return [url]; // For trying the site out during development.
   const match = /^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+|a\/[^/]+\/macros|macros)\/s\/([\w-]+)\/(exec|dev)\b/.exec(url);
   if (!match) throw new Error('That is not a web app address. In the script, open Deploy, then Manage deployments, and copy the web app URL.');
   if (match[2] === 'dev') throw new Error('That is the test address. Use the one that ends in /exec.');
-  return `https://script.google.com/macros/s/${match[1]}/exec`;
+  return [...new Set([`https://script.google.com/macros/s/${match[1]}/exec`, match[0]])];
 }

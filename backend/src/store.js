@@ -40,8 +40,9 @@ export function save(db) {
   }
 }
 
+// Notification addresses only work with the keys they were made for.
 export function saveSecrets(key, vapid) {
-  storage().setProperties({ key, vapid: JSON.stringify(vapid) });
+  storage().setProperties({ key, vapid: JSON.stringify(vapid), devices: '[]' });
 }
 
 // Two runs at the same moment would overwrite each other's changes.

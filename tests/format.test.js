@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countdown, dueLine, groupTasks, connectLink, readConnectLink, cleanScriptUrl } from '../site/format.js';
+import { countdown, dueLine, groupTasks, connectLink, readConnectLink, scriptUrls } from '../site/format.js';
 
 const at = (text) => new Date(text).getTime(); // Local time, like the browser.
 const NOW = at('2026-10-05T10:00');
@@ -54,10 +54,12 @@ test('a phone link carries the connection after the #', () => {
 
 test('accepts script addresses, including the longer university form', () => {
   const plain = 'https://script.google.com/macros/s/AbC/exec';
-  assert.equal(cleanScriptUrl(` ${plain} `), plain);
-  assert.equal(cleanScriptUrl('https://script.google.com/a/macros/uni.example.edu/s/AbC/exec'), plain);
-  assert.equal(cleanScriptUrl(`${plain}?x=1`), plain);
-  assert.throws(() => cleanScriptUrl('https://script.google.com/macros/s/AbC/dev'), /\/exec/);
-  assert.throws(() => cleanScriptUrl('https://script.google.com/home/projects/AbC/edit'), /web app/i);
-  assert.throws(() => cleanScriptUrl('https://evil.example.com/macros/s/AbC/exec'), /web app/i);
+  const domain = 'https://script.google.com/a/macros/uni.example.edu/s/AbC/exec';
+  assert.deepEqual(scriptUrls(` ${plain} `), [plain]);
+  assert.deepEqual(scriptUrls(`${plain}?x=1`), [plain]);
+  // A university account gets a longer address. The short one is tried first.
+  assert.deepEqual(scriptUrls(domain), [plain, domain]);
+  assert.throws(() => scriptUrls('https://script.google.com/macros/s/AbC/dev'), /\/exec/);
+  assert.throws(() => scriptUrls('https://script.google.com/home/projects/AbC/edit'), /web app/i);
+  assert.throws(() => scriptUrls('https://evil.example.com/macros/s/AbC/exec'), /web app/i);
 });
