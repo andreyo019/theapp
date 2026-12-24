@@ -1,17 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeMoodleUrl, parseFeed, feedItems } from '../backend/src/moodle.js';
+import { feed } from './feed.js';
 
-export function feed(...events) {
-  const lines = ['BEGIN:VCALENDAR', 'METHOD:PUBLISH', 'VERSION:2.0'];
-  for (const e of events) {
-    lines.push('BEGIN:VEVENT', `UID:${e.uid}@moodle.example.edu`, `SUMMARY:${e.summary}`,
-      `DTSTART:${e.start}`, `DTEND:${e.end || e.start}`);
-    if (e.course) lines.push(`CATEGORIES:${e.course}`);
-    lines.push('END:VEVENT');
-  }
-  return [...lines, 'END:VCALENDAR', ''].join('\r\n');
-}
 const AT = '20261009T205900Z';
 const itemsFrom = (...events) => feedItems(parseFeed(feed(...events)));
 
