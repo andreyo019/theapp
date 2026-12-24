@@ -3,7 +3,7 @@
 
 const DAY_MS = 86400000;
 const KEEP_CLOSED_DAYS = 90;
-const MAX_TITLE = 300;
+export const MAX_TITLE = 300;
 
 const STATUS_AFTER = { yes: 'in_progress', no: 'not_started', done: 'done' };
 
