@@ -1,0 +1,22 @@
+{
+  "name": "uni-tasks",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Personal university task tracker with daily check-ins",
+  "type": "module",
+  "scripts": {
+    "test": "node --test 'tests/*.test.js'",
+    "test:site": "node tests/e2e.mjs",
+    "build": "node backend/build.mjs",
+    "dev": "node dev/server.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/golos-text": "^5.3.1",
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.2",
+    "@noble/hashes": "^2.5.1",
+    "esbuild": "^0.28.2",
+    "http_ece": "^1.2.3",
+    "qrcode-generator": "^2.0.4"
+  }
+}
